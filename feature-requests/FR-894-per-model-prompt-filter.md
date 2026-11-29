@@ -128,7 +128,7 @@ fan-out compares models on identical input.
 - [x] AC-11 `describe_step` input and the DA description render `prompt_sent`; the ledger `prompt` and `posts/*.md` prompt line carry the original.
 - [x] AC-12 Over the shipped corpus, `apply_filter(·, "recraft")` leaves no `score_\d` or standalone `BREAK` token except in one named row, and raises for exactly one named row (see Implementation record).
 - [x] AC-13 Tests tagged `@pytest.mark.req("REQ-DD-124…128")`; `python scripts/req_coverage.py --strict` passes; `CAP-20` registered; full suite green.
-- [ ] AC-14 Live witness: one `publish-now` run pinned to `recraft-v4.1` on a tag-dialect prompt publishes, and its description shows the filtered prompt.
+- [~] AC-14 Live witness (split, see Implementation record): the publish leg and the filter leg were witnessed on different prompts.
 
 ## Implementation record (2026-11-29)
 
@@ -164,8 +164,23 @@ independent verdict; the adapter's dead model pin is an open toolchain defect.
 
 **Verification:** full suite green (local venv has ruff 0.16.8, CI pins
 0.8.6; findings from the newer ruff are all in untouched files);
-`scripts/req_coverage.py --strict` green. AC-14 (live witness) is recorded
-below once run.
+`scripts/req_coverage.py --strict` green.
+
+**AC-14 live witness (2026-11-29), two legs, honestly split:**
+
+- *Publish leg:* `publish-now` run 46240993929 pinned to `recraft-v4.1`
+  published slot `2026-11-29#2` ("Ember Throne of the Lilac Dusk"). The drawn
+  prompt (`00175-2036114959`) carried no stripped tokens, so the filter was a
+  no-op there: this proves the new `prompt_sent` wiring end to end, not the
+  stripping.
+- *Filter leg:* the real `generate_step` (only the HTTP call swapped for a
+  direct Replicate REST call) ran corpus row `00424-775513624`, which the
+  filter changes, bound to `recraft-v4.1`. The input Replicate recorded for
+  the succeeded prediction contained no `score_` or `BREAK` and equalled the
+  returned `prompt_sent`. Nothing was published for this leg.
+- A single run showing both (a tag-dialect prompt on a published post) is not
+  witnessed: `publish-now` cannot select a prompt, and about 30% of draws
+  carry tokens.
 
 ## Alternatives Considered
 
