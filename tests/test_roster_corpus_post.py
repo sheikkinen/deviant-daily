@@ -37,12 +37,15 @@ def test_roster_frozen_models():
     assert ACTIVE_MODELS["nano-banana-2"]["slug"] == "google/nano-banana-2"
     # recraft added 2026-08-24: collect generation data before per-model tuning
     assert ACTIVE_MODELS["recraft"]["slug"] == "recraft-ai/recraft-v4"
+    # 2.1 / 4.1 added 2026-11-29 beside their predecessors; schemas verified by GET
+    assert ACTIVE_MODELS["nano-banana-2.1"]["slug"] == "google/nano-banana-2.1"
+    assert ACTIVE_MODELS["recraft-v4.1"]["slug"] == "recraft-ai/recraft-v4.1"
     assert DISABLED_MODELS == {}
 
 
 def test_roster_output_format_is_da_safe():
     """webp/jpg defaults are provider choices; DA submit needs png."""
-    for name in ("flux-2-flex", "nano-banana-2"):
+    for name in ("flux-2-flex", "nano-banana-2", "nano-banana-2.1"):
         assert ACTIVE_MODELS[name]["params"]["output_format"] == "png"
 
 

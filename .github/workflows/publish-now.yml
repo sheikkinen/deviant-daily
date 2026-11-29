@@ -15,7 +15,9 @@ on:
           - flux-2-flex
           - grok
           - nano-banana-2
+          - nano-banana-2.1
           - recraft
+          - recraft-v4.1
           - z-image
       date:
         description: "ISO date override (empty = today UTC)"

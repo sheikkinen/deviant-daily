@@ -59,6 +59,18 @@ ACTIVE_MODELS: dict[str, dict] = {
         # 1344x768 matches z-image's 16:9 dims
         "params": {"size": "1344x768"},
     },
+    "nano-banana-2.1": {
+        "slug": "google/nano-banana-2.1",
+        "params": {
+            "aspect_ratio": "16:9",
+            "resolution": "2K",
+            "output_format": "png",
+        },
+    },
+    "recraft-v4.1": {
+        "slug": "recraft-ai/recraft-v4.1",
+        "params": {"size": "1344x768"},
+    },
 }
 
 # name -> reason it is disabled (structured, logged, never silently used)

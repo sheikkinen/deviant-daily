@@ -133,8 +133,10 @@ Same no-publish boundary as above. `--model`, `--models`, and
 | z-image | `prunaai/z-image-turbo` | active |
 | flux-2-flex | `black-forest-labs/flux-2-flex` | active — 16:9, 2 MP, png |
 | nano-banana-2 | `google/nano-banana-2` | active — 16:9, 2K, png |
+| nano-banana-2.1 | `google/nano-banana-2.1` | active — 16:9, 2K, png (added 2026-11-29) |
 | grok | `xai/grok-imagine-image-2` | active — 16:9, 2k, quality medium |
 | recraft | `recraft-ai/recraft-v4` | active — 1344×768 (16:9), webp→png at boundary |
+| recraft-v4.1 | `recraft-ai/recraft-v4.1` | active — 1344×768 (16:9), webp→png at boundary (added 2026-11-29) |
 | flux-ultra | `black-forest-labs/flux-1.1-pro-ultra` | retired 2026-08-23 (superseded) |
 
 ## Workflows (FR-862)
