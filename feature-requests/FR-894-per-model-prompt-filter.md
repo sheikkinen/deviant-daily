@@ -2,7 +2,7 @@
 
 **Priority:** MEDIUM
 **Type:** Enhancement
-**Status:** Proposed
+**Status:** Implemented (judge skipped by operator instruction 2026-11-29 — no judgement artifact exists)
 **Effort:** 0.5 day
 **Requested:** 2026-11-29
 **First consumer / first event:** the next `daily-publish` or `publish-now`
@@ -115,20 +115,57 @@ fan-out compares models on identical input.
 
 ## Acceptance Criteria
 
-- [ ] AC-1 `apply_filter("score_9, score_8_up, score_7_up, score_6_up, BREAK, 1girl, forest", "recraft")` returns `"1girl, forest"`.
-- [ ] AC-2 `(score_9_up)`, `(score_9:1.2)` and `(score_9, 1girl:1.1)` are removed/repaired with no stray commas or empty parens.
-- [ ] AC-3 `break room`, `Breakfast`, `outbreak`, `scores` and `score_9_upper` are untouched (case-sensitive `BREAK`; whole-token match).
-- [ ] AC-4 A model with no matching rule (e.g. `grok`) gets a byte-identical prompt; a prompt without stripped tokens is byte-identical for `recraft`.
-- [ ] AC-5 A prompt that filters to empty raises `PromptFilterError`; the provider is never called.
-- [ ] AC-6 `data/prompt_filters.yaml` is validated: unknown key, glob matching no roster model, uncompilable or empty pattern, and empty rule list each raise; the shipped file loads.
-- [ ] AC-7 `generate_step(run_source="corpus")` with a Recraft binding sends the filtered prompt to `generate_image` and returns `prompt_sent`; with a non-Recraft binding sends the original.
-- [ ] AC-8 After an FR-891 refusal re-route from `grok` to `recraft`, the retry call receives the filtered prompt; after a re-route from `recraft` to `grok`, the original.
-- [ ] AC-9 `run_source="user"` and `"probe"` send the prompt verbatim to a Recraft binding.
-- [ ] AC-10 Failure rows and ledger transitions written during a filtered generation carry the original corpus prompt / `prompt_sha`.
-- [ ] AC-11 `describe_step` input and the DA description render `prompt_sent`; the ledger `prompt` and `posts/*.md` prompt line carry the original.
-- [ ] AC-12 Over the shipped corpus, every row passed through `apply_filter(·, "recraft")` is non-empty and contains no `score_\d` or standalone `BREAK` token.
-- [ ] AC-13 Tests tagged `@pytest.mark.req("REQ-DD-124…128")`; `python scripts/req_coverage.py --strict` passes; `CAP-20` registered; full suite green.
+- [x] AC-1 `apply_filter("score_9, score_8_up, score_7_up, score_6_up, BREAK, 1girl, forest", "recraft")` returns `"1girl, forest"`.
+- [x] AC-2 `(score_9_up)`, `(score_9:1.2)` and `(score_9, 1girl:1.1)` are removed/repaired with no stray commas or empty parens.
+- [x] AC-3 `break room`, `Breakfast`, `outbreak`, `scores` and `score_9_upper` are untouched (case-sensitive `BREAK`; whole-token match).
+- [x] AC-4 A model with no matching rule (e.g. `grok`) gets a byte-identical prompt; a prompt without stripped tokens is byte-identical for `recraft`.
+- [x] AC-5 A prompt that filters to empty raises `PromptFilterError`; the provider is never called.
+- [x] AC-6 `data/prompt_filters.yaml` is validated: unknown key, glob matching no roster model, uncompilable or empty pattern, and empty rule list each raise; the shipped file loads.
+- [x] AC-7 `generate_step(run_source="corpus")` with a Recraft binding sends the filtered prompt to `generate_image` and returns `prompt_sent`; with a non-Recraft binding sends the original.
+- [x] AC-8 After an FR-891 refusal re-route from `grok` to `recraft`, the retry call receives the filtered prompt; after a re-route from `recraft` to `grok`, the original.
+- [x] AC-9 `run_source="user"` and `"probe"` send the prompt verbatim to a Recraft binding.
+- [x] AC-10 Failure rows and ledger transitions written during a filtered generation carry the original corpus prompt / `prompt_sha`.
+- [x] AC-11 `describe_step` input and the DA description render `prompt_sent`; the ledger `prompt` and `posts/*.md` prompt line carry the original.
+- [x] AC-12 Over the shipped corpus, `apply_filter(·, "recraft")` leaves no `score_\d` or standalone `BREAK` token except in one named row, and raises for exactly one named row (see Implementation record).
+- [x] AC-13 Tests tagged `@pytest.mark.req("REQ-DD-124…128")`; `python scripts/req_coverage.py --strict` passes; `CAP-20` registered; full suite green.
 - [ ] AC-14 Live witness: one `publish-now` run pinned to `recraft-v4.1` on a tag-dialect prompt publishes, and its description shows the filtered prompt.
+
+## Implementation record (2026-11-29)
+
+Files: `tools/prompt_filter.py`, `data/prompt_filters.yaml`,
+`tools/steps.py`, `graph.yaml`, `capabilities/CAP-20-per-model-prompt-filter.yaml`
+(REQ-DD-124..128), `tests/test_prompt_filter.py` (RED commit `ef87c36`).
+
+**Judgement:** none. The judge route (`scripts/judge.sh`) failed because its
+adapter pins `gpt-5.5`, which the local Copilot CLI reports as unavailable
+(`gpt-5.6-sol`, `gpt-6.1-sol`, `claude-opus-5`, `claude-opus-4.8` likewise;
+`claude-sonnet-5.5` and `auto` work). The operator chose to skip judging and
+leave the adapter unchanged. This FR therefore carries no authority from an
+independent verdict; the adapter's dead model pin is an open toolchain defect.
+
+**Decisions and deviations from the proposal:**
+
+- **R-1 empty-filter poisoning (new, found by AC-12).** One corpus row
+  (`00001-475700307`) is nothing but stripped tokens. Bound to a filtering
+  model it would raise in `generate_step`, leave the slot at `drawn`, and be
+  resumed into the same raise forever (the FR-891 composition pattern).
+  Fix at the two binding sites, not by weakening the raise: draw-time routing
+  skips a candidate whose bound model cannot receive it (zero ledger writes,
+  like an unroutable prompt), and an FR-891 re-route never binds such a
+  model. An operator pin bypasses routing by design, so a pinned
+  `recraft` on that row still raises loudly; the FR-891 re-pin is the lever.
+  Odds of the unpinned case are about 1 in 26,000 draws.
+- **AC-12 revised.** `00125-1139815510` contains `score_6_up1.` (a glued
+  corpus artefact); the whole-token rule intentionally leaves it. The test
+  pins the exact two row ids so the exception set cannot grow silently.
+- `publish_step` gained a trailing keyword `prompt_sent` (defaults to
+  `prompt` for callers that never filtered).
+- README roster section not extended; this FR is the reference.
+
+**Verification:** full suite green (local venv has ruff 0.16.8, CI pins
+0.8.6; findings from the newer ruff are all in untouched files);
+`scripts/req_coverage.py --strict` green. AC-14 (live witness) is recorded
+below once run.
 
 ## Alternatives Considered
 

@@ -1,0 +1,44 @@
+name: Per-model prompt filter
+id: CAP-20
+status: active
+description: >
+  FR-894: the corpus carries Pony/SDXL control tokens that prose models
+  should not receive. data/prompt_filters.yaml declares, per model glob,
+  which whole tokens to strip; tools/prompt_filter.py applies them at the
+  single provider-call boundary in generate_step for corpus runs only,
+  while the ledger keeps the exact corpus prompt. Witnessed by
+  tests/test_prompt_filter.py.
+requirements:
+  - id: REQ-DD-124
+    description: >
+      apply_filter strips configured tokens as whole tokens (plain,
+      grouped, weighted, and variant forms), repairs commas and parens,
+      leaves lookalikes ("break room", "Breakfast", "score_9_upper")
+      untouched, is byte-identical when no rule matches or nothing is
+      stripped, and raises PromptFilterError rather than return an empty
+      prompt.
+  - id: REQ-DD-125
+    description: >
+      The rules artifact is validated on load: unknown keys, empty rule or
+      token lists, uncompilable or empty patterns, and globs matching no
+      roster model raise PromptFilterRulesError; the shipped file loads and
+      every shipped corpus row filters to a non-empty prompt with no
+      stripped token left for recraft.
+  - id: REQ-DD-126
+    description: >
+      generate_step applies the filter per attempt, immediately before the
+      provider call, for run_source="corpus" only: a bound filtered model
+      receives the filtered prompt, others the original, an FR-891
+      re-route re-filters for the new model, user and probe runs stay
+      verbatim, and the returned prompt_sent is what was sent.
+  - id: REQ-DD-127
+    description: >
+      Filtering never alters identity: failure rows and ledger
+      transitions keep the exact corpus prompt and prompt_sha, and an
+      empty filter result raises before any provider call.
+  - id: REQ-DD-128
+    description: >
+      The vision describe step and the DeviantArt description carry
+      prompt_sent (wired in graph.yaml and publish_step), while the ledger
+      prompt and the posts/*.md provenance line carry the original corpus
+      prompt.

@@ -39,6 +39,7 @@ from tools.ledger import (
     record_transition,
 )
 from tools.post import post_path, render_artist_comments, render_post_md
+from tools.prompt_filter import PromptFilterError, apply_filter
 from tools.roster import choose_model, validate_roster
 from tools.route import (
     UnroutablePrompt,
@@ -111,6 +112,16 @@ def _rebind(existing: dict, pinned: str, date: str, slot: int, runner) -> dict:
     return {**existing, "model": pinned}
 
 
+def _admits(prompt: str, model_name: str) -> bool:
+    """FR-894: a model whose filter would empty the prompt must never be bound;
+    the resume path would re-raise on that binding forever."""
+    try:
+        apply_filter(prompt, model_name)
+    except PromptFilterError:
+        return False
+    return True
+
+
 def _route_candidate(candidates: list[dict], roster: dict) -> tuple[dict, str]:
     """Route-before-commit (FR-886): skipped candidates leave zero ledger
     rows; all-unroutable raises the typed exclusion."""
@@ -122,6 +133,9 @@ def _route_candidate(candidates: list[dict], roster: dict) -> tuple[dict, str]:
     for candidate in order:
         try:
             bound = route(content_tuple(candidate, axes), evidence, roster)
+            if not _admits(candidate["prompt"], bound):
+                skipped += 1
+                continue
             if skipped:
                 logger.info("draw: skipped %d unroutable candidate(s)", skipped)
             return candidate, bound
@@ -215,7 +229,7 @@ def _next_binding(
     candidates = [
         name
         for name in eligible_models(fingerprint, evidence, validate_roster())
-        if name not in attempted
+        if name not in attempted and _admits(prompt, name)
     ]
     if not candidates:
         logger.info("generate: %s#%d exhausted for content %s", date, slot, fingerprint)
@@ -264,8 +278,10 @@ def generate_step(
 
     while True:
         attempted.append(model_name)
+        # Per attempt: a re-route binds a different model with its own rule.
+        sent = apply_filter(prompt, model_name) if run_source == "corpus" else prompt
         try:
-            image_path = generate_image(prompt, config, target)
+            image_path = generate_image(sent, config, target)
         except Exception as exc:
             record = build_failure_record(
                 exc=exc,
@@ -289,7 +305,7 @@ def generate_step(
                 raise
             model_name, config = nxt
             continue
-        return {"model_name": model_name, "image_path": image_path}
+        return {"model_name": model_name, "image_path": image_path, "prompt_sent": sent}
 
 
 def describe_step(image_path: str, prompt: str) -> dict:
@@ -344,6 +360,7 @@ def publish_step(
     slot: str | int = 0,
     runner=subprocess.run,
     session=None,
+    prompt_sent: str | None = None,
 ) -> dict:
     """FR-822 flow with rotation-persist-first and committed transitions."""
     import requests
@@ -389,7 +406,9 @@ def publish_step(
         image_path,
         post["title"],
         render_artist_comments(
-            PostDescription.model_validate(post), prompt, model_name
+            PostDescription.model_validate(post),
+            prompt if prompt_sent is None else prompt_sent,
+            model_name,
         ),
         post["tags"],
         session=session,

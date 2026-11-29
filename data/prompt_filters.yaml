@@ -1,0 +1,8 @@
+# FR-894: tokens a provider must not receive. `models` are fnmatch globs
+# over roster names; `strip_tokens` are regexes matched as whole tokens
+# (case-sensitive: "BREAK" must not eat the English "break").
+rules:
+  - models: ["recraft*"]
+    strip_tokens:
+      - 'score_\d+(_up)?'
+      - 'BREAK'

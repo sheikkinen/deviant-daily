@@ -112,19 +112,35 @@ def test_shipped_rules_load_and_cover_recraft():
     assert any("recraft" in r.models[0] for r in rules)
 
 
+# A prompt made only of stripped tokens cannot be sent to a filtering model
+# (FR-894 R-2): the corpus has one such row, and 00125 carries a glued
+# `score_6_up1.` the whole-token rule deliberately leaves alone.
+ALL_TOKENS_ROW = "00001-475700307"
+GLUED_TOKEN_ROW = "00125-1139815510"
+
+
 @pytest.mark.req("REQ-DD-125")
-def test_every_shipped_corpus_row_filters_clean_for_recraft():
+def test_shipped_corpus_filters_clean_for_recraft_except_named_rows():
     import re
+
+    from tools.prompt_filter import PromptFilterError
 
     leaked = re.compile(r"score_\d|(?<![\w])BREAK(?![\w])")
     rows = [
         json.loads(line)
         for line in (REPO / "prompts" / "corpus.jsonl").read_text().splitlines()
     ]
+    empty, leaks = set(), set()
     for row in rows:
-        out = apply_filter(row["prompt"], "recraft")
-        assert out.strip(), row["source_file"]
-        assert not leaked.search(out), row["source_file"]
+        try:
+            out = apply_filter(row["prompt"], "recraft")
+        except PromptFilterError:
+            empty.add(row["source_file"])
+            continue
+        if leaked.search(out):
+            leaks.add(row["source_file"])
+    assert empty == {ALL_TOKENS_ROW}
+    assert leaks == {GLUED_TOKEN_ROW}
 
 
 # --- AC-7..AC-10: generate_step ----------------------------------------
@@ -248,6 +264,54 @@ def test_failure_row_keeps_original_corpus_sha(env, monkeypatch):
         for line in (env / "state" / "failures.jsonl").read_text().splitlines()
     ]
     assert rows and all(r["prompt_sha"] == prompt_sha(PONY) for r in rows)
+
+
+@pytest.mark.req("REQ-DD-127")
+def test_draw_skips_candidate_the_bound_model_cannot_receive(env):
+    """An all-token prompt bound to recraft would poison the slot (the
+    resume path re-raises forever); draw-time routing skips it with zero
+    ledger writes, like an unroutable prompt."""
+    bad = {"prompt": "score_9, BREAK", "source_file": "A"}
+    good = {"prompt": "1girl, forest", "source_file": "B"}
+    roster = {"recraft": steps.validate_roster()["recraft"]}
+    row, bound = steps._route_candidate([bad, good], roster)
+    assert (row, bound) == (good, "recraft")
+
+
+@pytest.mark.req("REQ-DD-127")
+def test_reroute_never_binds_a_model_that_cannot_receive_the_prompt(env, monkeypatch):
+    allbad = "score_9, BREAK"
+    (env / "corpus.jsonl").write_text(
+        json.dumps(
+            {
+                "prompt": allbad,
+                "source_file": "001",
+                "content": {"sexual": "safe", "gore": "safe"},
+            }
+        )
+        + "\n"
+    )
+    provider = Provider(
+        refusing={
+            "xai/grok-imagine-image-2",
+            "black-forest-labs/flux-2-flex",
+            "google/nano-banana-2",
+            "google/nano-banana-2.1",
+        }
+    )
+    monkeypatch.setattr(steps, "generate_image", provider)
+    out = steps.generate_step(
+        allbad,
+        "2026-11-29",
+        model="grok",
+        source_file="001",
+        slot=0,
+        runner=Runner(),
+        out_path=str(env / "img.png"),
+    )
+    assert not any(slug.startswith("recraft") for slug, _ in provider.sent)
+    assert out["model_name"] == "z-image"
+    assert out["prompt_sent"] == allbad
 
 
 @pytest.mark.req("REQ-DD-127")

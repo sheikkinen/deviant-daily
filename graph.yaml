@@ -65,7 +65,7 @@ nodes:
     tool: describe_step
     args:
       image_path: "{state.generated.result.image_path}"
-      prompt: "{state.drawn.result.prompt}"
+      prompt: "{state.generated.result.prompt_sent}"
     state_key: described
     on_error: fail
 
@@ -91,6 +91,7 @@ nodes:
       prompt: "{state.drawn.result.prompt}"
       source_file: "{state.drawn.result.source_file}"
       model_name: "{state.generated.result.model_name}"
+      prompt_sent: "{state.generated.result.prompt_sent}"
       slot: "{state.drawn.result.slot}"
     state_key: published
     on_error: fail
