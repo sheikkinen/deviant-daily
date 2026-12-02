@@ -57,7 +57,7 @@ jobs:
       - uses: actions/setup-python@v5
         with:
           python-version: "3.12"
-      - run: pip install requests pyyaml pillow
+      - run: pip install yamlgraph replicate httpx requests pyyaml pillow
       - name: Publish one file
         run: |
           python -m tools.publish_file \

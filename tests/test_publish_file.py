@@ -240,3 +240,12 @@ def test_a_network_error_is_a_clean_failure_not_a_traceback(capsys):
     code = pf.main(["--source=repo:me/private:a.png", "--title=T", "--mature-level=moderate",
                     "--mature-classification=gore"], env=SECRETS, session=Down())
     assert code == 1 and "ConnectionError" in capsys.readouterr().err
+
+
+def test_workflow_installs_what_da_api_imports_like_the_daily_pipeline():
+    """da_api imports tools.vision (langchain via yamlgraph): the first dry run failed without it."""
+    def install(name):
+        steps = next(iter(load(name)["jobs"].values()))["steps"]
+        return next(s["run"] for s in steps if "pip install" in s.get("run", ""))
+
+    assert install("publish-file.yml") == install("_pipeline.yml")
