@@ -212,10 +212,14 @@ def test_url_source_is_refused_on_a_real_run_and_never_follows_redirects():
     assert session.calls[0][2]["allow_redirects"] is False
 
 
-def test_not_mature_with_a_level_or_classification_is_refused():
-    for over in ({"mature_level": "moderate"}, {"mature_classification": "gore"}):
-        with pytest.raises(pf.PublishFileError):
-            run(FakeSession(), mature="false", **{"mature_level": "", "mature_classification": "", **over})
+def test_not_mature_with_a_classification_is_refused_but_the_default_level_is_ignored():
+    with pytest.raises(pf.PublishFileError):
+        run(FakeSession(), mature="false", mature_level="", mature_classification="gore")
+    session = FakeSession()
+    result, _ = run(session, mature="false", mature_level="moderate", mature_classification="", dry_run="false")
+    publish = next(k for v, x, k in session.calls if x.endswith("/stash/publish"))
+    assert result["published"] and ("is_mature", "false") in publish["data"]
+    assert not any(key == "mature_level" for key, _ in publish["data"])
 
 
 def test_values_starting_with_a_dash_are_read_as_values_not_options(capsys):

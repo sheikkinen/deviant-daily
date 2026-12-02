@@ -70,10 +70,13 @@ def parse_source(source: str) -> tuple[str, dict]:
 
 
 def check_mature(mature: bool, level: str | None, classes: list[str]) -> None:
-    """A mature post needs a level and known classifications; a non-mature one must give neither."""
+    """A mature post needs a level and known classifications; a non-mature one gives no classification.
+
+    The workflow's level input always has a value, so a level is ignored (never sent) when mature is false.
+    """
     if not mature:
-        if level or classes:
-            raise PublishFileError("mature is false but a mature level or classification was given")
+        if classes:
+            raise PublishFileError("mature is false but a mature classification was given")
         return
     if level not in MATURE_LEVELS:
         raise PublishFileError(f"mature_level must be one of {sorted(MATURE_LEVELS)}")
@@ -127,7 +130,8 @@ def publish_file(args, env: dict, session=requests, runner=subprocess.run, workd
         itemid = da_api.stash_submit(access, path, args.title, args.description, parse_list(args.tags), session=session)
         if dry_run:
             return {"dry_run": True, "itemid": itemid, "published": False}
-        result = da_api.stash_publish(access, itemid, mature, args.mature_level or None, classes, session=session)
+        result = da_api.stash_publish(access, itemid, mature, (args.mature_level or None) if mature else None,
+                                      classes, session=session)
         return {"dry_run": False, "itemid": itemid, "published": True, "url": result.get("url")}
     finally:
         path.unlink(missing_ok=True)   # the picture is not kept on the runner
