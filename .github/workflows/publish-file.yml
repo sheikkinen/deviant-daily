@@ -1,0 +1,80 @@
+name: publish-file
+
+# Brief 636 (game-engine): post ONE ready-made picture to DeviantArt. The picture is never committed
+# to this public repo: it is read at run time from a private repository with MEDIA_REPO_TOKEN
+# (a read-only token the operator creates and sets) or, for a harmless dry run, from a public URL.
+# dry_run defaults to true: the fetch, the token rotation and the sta.sh upload run, the final
+# publish call does not. Mature flags come from the inputs.
+on:
+  workflow_dispatch:
+    inputs:
+      source:
+        description: "repo:OWNER/REPO:PATH[@REF] (private) or an https URL (public test picture)"
+        type: string
+        required: true
+      title:
+        type: string
+        required: true
+      description:
+        type: string
+        default: ""
+      tags:
+        description: "comma separated"
+        type: string
+        default: ""
+      mature:
+        type: choice
+        default: "true"
+        options: ["true", "false"]
+      mature_level:
+        type: choice
+        default: moderate
+        options: [moderate, strict]
+      mature_classification:
+        description: "comma separated: nudity, sexual, gore, violence, ideology"
+        type: string
+        default: ""
+      dry_run:
+        description: "true = everything except the final publish call"
+        type: choice
+        default: "true"
+        options: ["true", "false"]
+
+# MUST match daily.yml and publish-now.yml: the DA refresh token rotates on every use.
+concurrency:
+  group: daily-publish
+  cancel-in-progress: false
+
+permissions:
+  contents: read
+
+jobs:
+  publish-file:
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/setup-python@v5
+        with:
+          python-version: "3.12"
+      - run: pip install requests pyyaml pillow
+      - name: Publish one file
+        run: |
+          python -m tools.publish_file \
+            --source "$SOURCE" --title "$TITLE" --description "$DESCRIPTION" --tags "$TAGS" \
+            --mature "$MATURE" --mature-level "$MATURE_LEVEL" \
+            --mature-classification "$MATURE_CLASSIFICATION" --dry-run "$DRY_RUN"
+        env:
+          SOURCE: ${{ inputs.source }}
+          TITLE: ${{ inputs.title }}
+          DESCRIPTION: ${{ inputs.description }}
+          TAGS: ${{ inputs.tags }}
+          MATURE: ${{ inputs.mature }}
+          MATURE_LEVEL: ${{ inputs.mature_level }}
+          MATURE_CLASSIFICATION: ${{ inputs.mature_classification }}
+          DRY_RUN: ${{ inputs.dry_run }}
+          DA_CLIENT_ID: ${{ secrets.DA_CLIENT_ID }}
+          DA_CLIENT_SECRET: ${{ secrets.DA_CLIENT_SECRET }}
+          DA_REFRESH_TOKEN: ${{ secrets.DA_REFRESH_TOKEN }}
+          GH_PAT: ${{ secrets.GH_PAT }}
+          MEDIA_REPO_TOKEN: ${{ secrets.MEDIA_REPO_TOKEN }}
+          GITHUB_REPOSITORY: ${{ github.repository }}

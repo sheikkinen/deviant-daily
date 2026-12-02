@@ -1,0 +1,179 @@
+"""Tests: the publish-file script and workflow (brief 636). No network: every call goes to a fake."""
+
+from pathlib import Path
+from types import SimpleNamespace
+
+import pytest
+import yaml
+
+from tools import publish_file as pf
+
+PNG = b"\x89PNG\r\n\x1a\n" + b"\x00" * 64
+WF = Path(__file__).parent.parent / ".github" / "workflows"
+SECRETS = {
+    "DA_CLIENT_ID": "id", "DA_CLIENT_SECRET": "secret", "DA_REFRESH_TOKEN": "old",
+    "GH_PAT": "pat", "MEDIA_REPO_TOKEN": "media",
+}
+
+
+class Reply:
+    def __init__(self, status=200, content=b"", payload=None):
+        self.status_code, self.content, self._payload = status, content, payload or {}
+
+    def json(self):
+        return self._payload
+
+
+class FakeSession:
+    """Records every call; answers like DeviantArt and GitHub."""
+
+    def __init__(self, picture=PNG, fetch_status=200):
+        self.calls, self.picture, self.fetch_status = [], picture, fetch_status
+
+    def get(self, url, **kwargs):
+        self.calls.append(("GET", url, kwargs))
+        return Reply(self.fetch_status, self.picture)
+
+    def post(self, url, **kwargs):
+        self.calls.append(("POST", url, kwargs))
+        if url.endswith("/oauth2/token"):
+            return Reply(payload={"access_token": "acc", "refresh_token": "new"})
+        if url.endswith("/placebo"):
+            return Reply(payload={"status": "success"})
+        if url.endswith("/stash/submit"):
+            return Reply(payload={"itemid": 42})
+        if url.endswith("/stash/publish"):
+            return Reply(payload={"status": "success", "url": "https://da/x"})
+        raise AssertionError(url)
+
+
+def args(**over):
+    base = {"source": "repo:me/private:pics/a.png@main", "title": "T", "description": "D", "tags": "a,b",
+            "mature": "true", "mature_level": "moderate", "mature_classification": "nudity,gore", "dry_run": "true"}
+    base.update(over)
+    return SimpleNamespace(**base)
+
+
+def run(session, **over):
+    ran = []
+    result = pf.publish_file(args(**over), SECRETS, session=session,
+                             runner=lambda *a, **k: ran.append(k.get("input")) or SimpleNamespace(returncode=0))
+    return result, ran
+
+
+def urls(session, verb):
+    return [u for v, u, _ in session.calls if v == verb]
+
+
+def test_dry_run_uploads_but_does_not_publish():
+    session = FakeSession()
+    result, _ = run(session)
+    assert result == {"dry_run": True, "itemid": 42, "published": False}
+    assert any(u.endswith("/stash/submit") for u in urls(session, "POST"))
+    assert not any(u.endswith("/stash/publish") for u in urls(session, "POST"))
+
+
+def test_real_run_publishes_with_mature_flags_from_inputs():
+    session = FakeSession()
+    result, _ = run(session, dry_run="false")
+    assert result["published"] and result["url"] == "https://da/x"
+    publish = next(k for v, u, k in session.calls if u.endswith("/stash/publish"))
+    data = publish["data"]
+    assert ("is_mature", "true") in data and ("mature_level", "moderate") in data
+    assert ("mature_classification[]", "nudity") in data and ("mature_classification[]", "gore") in data
+    assert ("is_ai_generated", "true") in data and ("noai", "true") in data
+
+
+def test_rotated_token_is_persisted_before_any_upload():
+    session = FakeSession()
+    _, ran = run(session)
+    assert ran == ["new"], "the new refresh token goes to the secret writer via stdin"
+    order = [u for v, u, _ in session.calls if v == "POST"]
+    assert order.index(next(u for u in order if u.endswith("/oauth2/token"))) < order.index(
+        next(u for u in order if u.endswith("/stash/submit")))
+
+
+def test_repo_source_is_read_with_the_media_token_and_never_committed():
+    session = FakeSession()
+    run(session)
+    _, url, kwargs = session.calls[0]
+    assert url == "https://api.github.com/repos/me/private/contents/pics/a.png"
+    assert kwargs["headers"]["Authorization"] == "Bearer media" and kwargs["params"] == {"ref": "main"}
+
+
+@pytest.mark.parametrize("source", ["file:///etc/passwd", "http://insecure/x.png", "ftp://x", "pics/a.png"])
+def test_other_sources_are_refused_before_any_call(source):
+    session = FakeSession()
+    with pytest.raises(pf.PublishFileError):
+        run(session, source=source)
+    assert not session.calls
+
+
+def test_public_url_source_is_allowed_for_a_harmless_dry_run():
+    session = FakeSession()
+    result, _ = run(session, source="https://example.org/test.png")
+    assert result["published"] is False and session.calls[0][1] == "https://example.org/test.png"
+
+
+@pytest.mark.parametrize("over", [
+    {"mature_level": ""}, {"mature_level": "extreme"}, {"mature_classification": ""},
+    {"mature_classification": "nudity,bogus"}, {"mature": "maybe"}, {"dry_run": "yes"},
+])
+def test_bad_inputs_stop_before_any_network_call(over):
+    session = FakeSession()
+    with pytest.raises(pf.PublishFileError):
+        run(session, **over)
+    assert not session.calls
+
+
+def test_not_mature_needs_no_level():
+    result, _ = run(FakeSession(), mature="false", mature_level="", mature_classification="")
+    assert result["itemid"] == 42
+
+
+def test_non_image_bytes_are_refused():
+    with pytest.raises(ValueError):
+        run(FakeSession(picture=b"<html>not a picture</html>" * 3))
+
+
+def test_failed_fetch_and_missing_token_are_refused():
+    with pytest.raises(pf.PublishFileError):
+        run(FakeSession(fetch_status=404))
+    with pytest.raises(pf.PublishFileError):
+        pf.fetch_picture("repo:me/private:a.png", "", session=FakeSession())
+
+
+def test_missing_secret_is_named_not_leaked():
+    env = {k: v for k, v in SECRETS.items() if k != "GH_PAT"}
+    with pytest.raises(pf.PublishFileError) as error:
+        pf.publish_file(args(), env, session=FakeSession())
+    assert "GH_PAT" in str(error.value) and "pat" not in str(error.value).replace("GH_PAT", "")
+
+
+def test_picture_file_is_removed_after_the_run(tmp_path):
+    pf.publish_file(args(), SECRETS, session=FakeSession(), workdir=tmp_path,
+                    runner=lambda *a, **k: SimpleNamespace(returncode=0))
+    assert list(tmp_path.iterdir()) == []
+
+
+def load(name):
+    return yaml.safe_load((WF / name).read_text())
+
+
+def test_workflow_joins_the_daily_publish_concurrency_group():
+    wf = load("publish-file.yml")
+    assert wf["concurrency"] == {"group": "daily-publish", "cancel-in-progress": False}
+    assert wf["permissions"] == {"contents": "read"}, "no commit, so the picture can never land in history"
+
+
+def test_workflow_inputs_default_to_a_dry_run_and_carry_the_mature_flags():
+    wf = load("publish-file.yml")
+    inputs = (wf.get("on") or wf.get(True))["workflow_dispatch"]["inputs"]
+    assert inputs["dry_run"]["default"] == "true"
+    assert {"source", "title", "description", "tags", "mature", "mature_level", "mature_classification",
+            "dry_run"} == set(inputs)
+    assert inputs["mature_level"]["options"] == ["moderate", "strict"]
+
+
+def test_workflow_uploads_no_artifact():
+    assert "upload-artifact" not in (WF / "publish-file.yml").read_text()
