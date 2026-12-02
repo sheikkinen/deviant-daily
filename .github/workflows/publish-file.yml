@@ -77,5 +77,5 @@ jobs:
           DA_CLIENT_SECRET: ${{ secrets.DA_CLIENT_SECRET }}
           DA_REFRESH_TOKEN: ${{ secrets.DA_REFRESH_TOKEN }}
           GH_PAT: ${{ secrets.GH_PAT }}
-          MEDIA_REPO_TOKEN: ${{ secrets.MEDIA_REPO_TOKEN }}
+          MEDIA_REPO_TOKEN: ${{ secrets.MEDIA_REPO_TOKEN || github.token }}
           GITHUB_REPOSITORY: ${{ github.repository }}

@@ -249,3 +249,10 @@ def test_workflow_installs_what_da_api_imports_like_the_daily_pipeline():
         return next(s["run"] for s in steps if "pip install" in s.get("run", ""))
 
     assert install("publish-file.yml") == install("_pipeline.yml")
+
+
+def test_media_token_falls_back_to_the_built_in_token_for_pictures_in_this_repo():
+    """images/ in this repo is readable with the run's own read-only token; a secret overrides it."""
+    steps = next(iter(load("publish-file.yml")["jobs"].values()))["steps"]
+    env = next(s["env"] for s in steps if "publish_file" in s.get("run", ""))
+    assert env["MEDIA_REPO_TOKEN"] == "${{ secrets.MEDIA_REPO_TOKEN || github.token }}"
