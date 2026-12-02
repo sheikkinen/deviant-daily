@@ -4,7 +4,8 @@ name: publish-file
 # to this public repo: it is read at run time from a private repository with MEDIA_REPO_TOKEN
 # (a read-only token the operator creates and sets) or, for a harmless dry run, from a public URL.
 # dry_run defaults to true: the fetch, the token rotation and the sta.sh upload run, the final
-# publish call does not. Mature flags come from the inputs.
+# publish call does not. Mature flags come from the inputs. Inputs are visible in the run log (secrets
+# are masked, inputs are not): the source names a private repository and a file, never the picture.
 on:
   workflow_dispatch:
     inputs:
@@ -60,9 +61,9 @@ jobs:
       - name: Publish one file
         run: |
           python -m tools.publish_file \
-            --source "$SOURCE" --title "$TITLE" --description "$DESCRIPTION" --tags "$TAGS" \
-            --mature "$MATURE" --mature-level "$MATURE_LEVEL" \
-            --mature-classification "$MATURE_CLASSIFICATION" --dry-run "$DRY_RUN"
+            --source="$SOURCE" --title="$TITLE" --description="$DESCRIPTION" --tags="$TAGS" \
+            --mature="$MATURE" --mature-level="$MATURE_LEVEL" \
+            --mature-classification="$MATURE_CLASSIFICATION" --dry-run="$DRY_RUN"
         env:
           SOURCE: ${{ inputs.source }}
           TITLE: ${{ inputs.title }}

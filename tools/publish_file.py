@@ -10,8 +10,8 @@ and the call shape are proven without a public post.
         --description D --tags a,b --mature true --mature-level moderate \
         --mature-classification nudity,gore --dry-run true
 
-Sources: `repo:OWNER/REPO:PATH[@REF]` (private repository, read with MEDIA_REPO_TOKEN) or `https://...`
-(a public picture, for dry runs on a harmless test image). Secrets are read from the environment and
+Sources: `repo:OWNER/REPO:PATH[@REF]` (private repository, read with MEDIA_REPO_TOKEN; plain names only, no
+dot segments) or `https://...` (a public picture, dry runs only, for a harmless test image). Secrets are read from the environment and
 never printed.
 """
 
@@ -31,7 +31,7 @@ from tools import da_api
 from tools.vision import detect_media_type
 
 MAX_BYTES = 30 * 1024 * 1024
-REPO_SOURCE = re.compile(r"^repo:([\w.-]+/[\w.-]+):([^@]+?)(?:@([\w./-]+))?$")
+REPO_SOURCE = re.compile(r"^repo:([\w.-]+/[\w.-]+):([\w.-]+(?:/[\w.-]+)*)(?:@([\w][\w./-]*))?$")
 MATURE_LEVELS = {"moderate", "strict"}
 MATURE_CLASSES = {"nudity", "sexual", "gore", "violence", "ideology"}
 SECRETS = ("DA_CLIENT_ID", "DA_CLIENT_SECRET", "DA_REFRESH_TOKEN", "GH_PAT")
@@ -60,15 +60,20 @@ def parse_source(source: str) -> tuple[str, dict]:
     match = REPO_SOURCE.match(source)
     if match:
         repo, path, ref = match.groups()
-        return "repo", {"repo": repo, "path": path.lstrip("/"), "ref": ref or "main"}
+        segments = path.split("/") + repo.split("/") + (ref or "main").split("/")
+        if any(part in {".", ".."} or ".." in part for part in segments):
+            raise PublishFileError("source path, repository and ref must not contain dot segments")
+        return "repo", {"repo": repo, "path": path, "ref": ref or "main"}
     if source.startswith("https://"):
         return "url", {"url": source}
     raise PublishFileError("source must be repo:OWNER/REPO:PATH[@REF] or an https:// URL")
 
 
 def check_mature(mature: bool, level: str | None, classes: list[str]) -> None:
-    """A mature post needs a level and known classifications; a non-mature one needs neither."""
+    """A mature post needs a level and known classifications; a non-mature one must give neither."""
     if not mature:
+        if level or classes:
+            raise PublishFileError("mature is false but a mature level or classification was given")
         return
     if level not in MATURE_LEVELS:
         raise PublishFileError(f"mature_level must be one of {sorted(MATURE_LEVELS)}")
@@ -77,18 +82,20 @@ def check_mature(mature: bool, level: str | None, classes: list[str]) -> None:
         raise PublishFileError(f"mature_classification must be a non-empty subset of {sorted(MATURE_CLASSES)}")
 
 
-def fetch_picture(source: str, token: str, session=requests) -> bytes:
-    """The picture's bytes from the private repository or the public URL; never logs the token."""
+def fetch_picture(source: str, token: str, session=requests, allow_url: bool = False) -> bytes:
+    """The picture's bytes from the private repository or (dry runs only) a public URL; never logs the token."""
     kind, parts = parse_source(source)
+    if kind == "url" and not allow_url:
+        raise PublishFileError("an https URL source is only allowed with dry_run true")
     if kind == "repo":
         if not token:
             raise PublishFileError("MEDIA_REPO_TOKEN is not set")
         url = f"https://api.github.com/repos/{parts['repo']}/contents/{parts['path']}"
-        reply = session.get(url, params={"ref": parts["ref"]}, timeout=120, headers={
+        reply = session.get(url, params={"ref": parts["ref"]}, timeout=120, allow_redirects=False, headers={
             "Authorization": f"Bearer {token}", "Accept": "application/vnd.github.raw+json",
             "User-Agent": da_api.UA["User-Agent"]})
     else:
-        reply = session.get(parts["url"], timeout=120, headers=da_api.UA)
+        reply = session.get(parts["url"], timeout=120, allow_redirects=False, headers=da_api.UA)
     if reply.status_code != 200:
         raise PublishFileError(f"fetch failed: HTTP {reply.status_code}")
     data = reply.content
@@ -107,7 +114,7 @@ def publish_file(args, env: dict, session=requests, runner=subprocess.run, workd
     missing = [k for k in SECRETS if not env.get(k)]
     if missing:
         raise PublishFileError(f"missing secrets: {missing}")
-    data = fetch_picture(args.source, env.get("MEDIA_REPO_TOKEN", ""), session=session)
+    data = fetch_picture(args.source, env.get("MEDIA_REPO_TOKEN", ""), session=session, allow_url=dry_run)
     folder = Path(workdir or tempfile.mkdtemp(prefix="publish-file-"))
     path = folder / f"picture{SUFFIXES[detect_media_type(data[:16])]}"
     path.write_bytes(data)
@@ -145,7 +152,8 @@ def main(argv=None, env=None, **kwargs) -> int:
     args = build_parser().parse_args(argv)
     try:
         result = publish_file(args, dict(os.environ if env is None else env), **kwargs)
-    except (PublishFileError, ValueError, da_api.DAApiError, da_api.TokenPersistError) as error:
+    except (PublishFileError, ValueError, requests.RequestException, da_api.DAApiError,
+            da_api.TokenPersistError) as error:
         print(f"publish_file: {type(error).__name__}: {error}", file=sys.stderr)
         return 1
     print(f"publish_file: {result}")

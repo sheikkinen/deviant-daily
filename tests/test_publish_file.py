@@ -11,8 +11,8 @@ from tools import publish_file as pf
 PNG = b"\x89PNG\r\n\x1a\n" + b"\x00" * 64
 WF = Path(__file__).parent.parent / ".github" / "workflows"
 SECRETS = {
-    "DA_CLIENT_ID": "id", "DA_CLIENT_SECRET": "secret", "DA_REFRESH_TOKEN": "old",
-    "GH_PAT": "pat", "MEDIA_REPO_TOKEN": "media",
+    "DA_CLIENT_ID": "cid-AAA", "DA_CLIENT_SECRET": "csec-BBB", "DA_REFRESH_TOKEN": "rt-old-CCC",
+    "GH_PAT": "pat-DDD", "MEDIA_REPO_TOKEN": "media-EEE",
 }
 
 
@@ -84,13 +84,24 @@ def test_real_run_publishes_with_mature_flags_from_inputs():
     assert ("is_ai_generated", "true") in data and ("noai", "true") in data
 
 
-def test_rotated_token_is_persisted_before_any_upload():
+def test_rotated_token_is_persisted_before_the_placebo_and_the_upload():
+    events = []
+
+    class Ordered(FakeSession):
+        def post(self, url, **kwargs):
+            events.append(url.rsplit("/", 1)[-1])
+            return super().post(url, **kwargs)
+
+    pf.publish_file(args(), SECRETS, session=Ordered(),
+                    runner=lambda *a, **k: events.append("persist") or SimpleNamespace(returncode=0))
+    assert events == ["token", "persist", "placebo", "submit"]
+
+
+def test_a_failed_persist_stops_the_run_before_any_upload():
     session = FakeSession()
-    _, ran = run(session)
-    assert ran == ["new"], "the new refresh token goes to the secret writer via stdin"
-    order = [u for v, u, _ in session.calls if v == "POST"]
-    assert order.index(next(u for u in order if u.endswith("/oauth2/token"))) < order.index(
-        next(u for u in order if u.endswith("/stash/submit")))
+    with pytest.raises(pf.da_api.TokenPersistError):
+        pf.publish_file(args(), SECRETS, session=session, runner=lambda *a, **k: SimpleNamespace(returncode=1))
+    assert not any(u.endswith(("/placebo", "/stash/submit", "/stash/publish")) for u in urls(session, "POST"))
 
 
 def test_repo_source_is_read_with_the_media_token_and_never_committed():
@@ -98,7 +109,7 @@ def test_repo_source_is_read_with_the_media_token_and_never_committed():
     run(session)
     _, url, kwargs = session.calls[0]
     assert url == "https://api.github.com/repos/me/private/contents/pics/a.png"
-    assert kwargs["headers"]["Authorization"] == "Bearer media" and kwargs["params"] == {"ref": "main"}
+    assert kwargs["headers"]["Authorization"] == "Bearer media-EEE" and kwargs["params"] == {"ref": "main"}
 
 
 @pytest.mark.parametrize("source", ["file:///etc/passwd", "http://insecure/x.png", "ftp://x", "pics/a.png"])
@@ -147,7 +158,8 @@ def test_missing_secret_is_named_not_leaked():
     env = {k: v for k, v in SECRETS.items() if k != "GH_PAT"}
     with pytest.raises(pf.PublishFileError) as error:
         pf.publish_file(args(), env, session=FakeSession())
-    assert "GH_PAT" in str(error.value) and "pat" not in str(error.value).replace("GH_PAT", "")
+    assert "GH_PAT" in str(error.value)
+    assert all(value not in str(error.value) for value in ("cid-AAA", "csec-BBB", "rt-old-CCC", "pat-DDD", "media-EEE"))
 
 
 def test_picture_file_is_removed_after_the_run(tmp_path):
@@ -177,3 +189,50 @@ def test_workflow_inputs_default_to_a_dry_run_and_carry_the_mature_flags():
 
 def test_workflow_uploads_no_artifact():
     assert "upload-artifact" not in (WF / "publish-file.yml").read_text()
+
+
+@pytest.mark.parametrize("source", [
+    "repo:me/private:../../other/contents/x.png", "repo:me/private:pics/../a.png", "repo:me/private:a.png?ref=x",
+    "repo:me/private:a.png#frag", "repo:me/private:a b.png", "repo:me/private:a.png@../main",
+    "repo:me/private:/abs.png", "repo:me/..:a.png",
+])
+def test_repo_sources_with_dot_segments_or_odd_characters_are_refused(source):
+    session = FakeSession()
+    with pytest.raises(pf.PublishFileError):
+        run(session, source=source)
+    assert not session.calls
+
+
+def test_url_source_is_refused_on_a_real_run_and_never_follows_redirects():
+    session = FakeSession()
+    with pytest.raises(pf.PublishFileError):
+        run(session, source="https://example.org/test.png", dry_run="false")
+    assert not session.calls
+    run(session, source="https://example.org/test.png")
+    assert session.calls[0][2]["allow_redirects"] is False
+
+
+def test_not_mature_with_a_level_or_classification_is_refused():
+    for over in ({"mature_level": "moderate"}, {"mature_classification": "gore"}):
+        with pytest.raises(pf.PublishFileError):
+            run(FakeSession(), mature="false", **{"mature_level": "", "mature_classification": "", **over})
+
+
+def test_values_starting_with_a_dash_are_read_as_values_not_options(capsys):
+    session = FakeSession()
+    code = pf.main(["--source=repo:me/private:a.png", "--title=-x", "--description=- notes", "--tags=a",
+                    "--mature=true", "--mature-level=moderate", "--mature-classification=gore", "--dry-run=true"],
+                   env=SECRETS, session=session, runner=lambda *a, **k: SimpleNamespace(returncode=0))
+    assert code == 0 and "itemid" in capsys.readouterr().out
+
+
+def test_a_network_error_is_a_clean_failure_not_a_traceback(capsys):
+    import requests
+
+    class Down(FakeSession):
+        def get(self, url, **kwargs):
+            raise requests.ConnectionError("no route")
+
+    code = pf.main(["--source=repo:me/private:a.png", "--title=T", "--mature-level=moderate",
+                    "--mature-classification=gore"], env=SECRETS, session=Down())
+    assert code == 1 and "ConnectionError" in capsys.readouterr().err
