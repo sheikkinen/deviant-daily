@@ -40,12 +40,11 @@ def render_artist_comments(post: PostDescription, prompt: str, model_name: str) 
     parts.append(EPIGRAM)
     if post.quote:
         parts.append(f"\u201c{post.quote}\u201d")
-    parts += [
-        DESCRIPTION_FOOTER,
-        PROMPT_DIVIDER,
-        re.sub(r"\n\s*\n", PARA_SEP, prompt.strip()),
-        f"Model: {model_name}",
-    ]
+    parts.append(DESCRIPTION_FOOTER)
+    if prompt.strip():  # publish-file may have no generation prompt (brief 649): then no prompt block
+        parts += [PROMPT_DIVIDER, re.sub(r"\n\s*\n", PARA_SEP, prompt.strip())]
+        if model_name:
+            parts.append(f"Model: {model_name}")
     return PARA_SEP.join(parts)
 
 

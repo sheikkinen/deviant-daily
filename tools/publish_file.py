@@ -10,6 +10,11 @@ and the call shape are proven without a public post.
         --description D --tags a,b --mature true --mature-level moderate \
         --mature-classification nudity,gore --dry-run true
 
+Describe (brief 649): with --describe true (the default) a dry run writes title, description and tags from the
+picture with the daily run's vision step and gate (tools/describe_file.py); typed values win, the mature flags
+are the stricter of input and vision. A real run posts typed text or --description-from-run RUN_ID (a dry run's
+saved text, bound to the same picture by hash), never a fresh generation.
+
 Sources: `repo:OWNER/REPO:PATH[@REF]` (private repository, read with MEDIA_REPO_TOKEN; plain names only, no
 dot segments) or `https://...` (a public picture, dry runs only, for a harmless test image). Secrets are read from the environment and
 never printed.
@@ -27,13 +32,13 @@ from pathlib import Path
 
 import requests
 
-from tools import da_api
+from tools import da_api, describe_file
 from tools.vision import detect_media_type
 
 MAX_BYTES = 30 * 1024 * 1024
 REPO_SOURCE = re.compile(r"^repo:([\w.-]+/[\w.-]+):([\w.-]+(?:/[\w.-]+)*)(?:@([\w][\w./-]*))?$")
 MATURE_LEVELS = {"moderate", "strict"}
-MATURE_CLASSES = {"nudity", "sexual", "gore", "violence", "ideology"}
+MATURE_CLASSES = {"nudity", "sexual", "gore", "violence", "ideology", "language"}
 SECRETS = ("DA_CLIENT_ID", "DA_CLIENT_SECRET", "DA_REFRESH_TOKEN", "GH_PAT")
 SUFFIXES = {"image/png": ".png", "image/jpeg": ".jpg", "image/webp": ".webp"}
 
@@ -108,30 +113,90 @@ def fetch_picture(source: str, token: str, session=requests, allow_url: bool = F
     return data
 
 
-def publish_file(args, env: dict, session=requests, runner=subprocess.run, workdir: Path | None = None) -> dict:
-    """Fetch, rotate the token, upload to sta.sh and (unless dry_run) publish; returns a small result dict."""
-    mature = parse_bool(args.mature)
+def resolve_post(args, env: dict, data: bytes, path: Path, dry_run: bool, session, describer) -> dict:
+    """Title, description, tags and mature flags for the post, plus the dry-run report (or None).
+
+    Typed inputs win. With describe on, a dry run generates the text with the daily run's describe step and gate;
+    a real run never generates: it posts typed text or the text of the dry run named by description_from_run.
+    """
     classes = parse_list(args.mature_classification)
-    check_mature(mature, args.mature_level or None, classes)
+    if not parse_bool(args.describe):
+        mature = parse_bool("true" if args.mature == "auto" else args.mature)
+        check_mature(mature, args.mature_level or None, classes)
+        if not args.title.strip():
+            raise PublishFileError("title is required when describe is false")
+        return {"title": args.title.strip(), "description": args.description, "tags": parse_list(args.tags),
+                "mature": mature, "mature_level": (args.mature_level or None) if mature else None,
+                "mature_classification": classes, "report": None}
+    if args.mature not in {"true", "false", "auto"} or args.mature_level not in MATURE_LEVELS | {""}:
+        raise PublishFileError("bad mature input")
+    if set(classes) - MATURE_CLASSES or (args.mature == "false" and classes):
+        raise PublishFileError("bad mature classification")
+    from_run = args.description_from_run.strip()
+    if args.description and from_run:
+        raise PublishFileError("give a description or description_from_run, not both")
+    report = None
+    if from_run:
+        saved = describe_file.load_saved_report(from_run, env.get("GITHUB_REPOSITORY", ""),
+                                                env.get("GITHUB_TOKEN", ""), session)
+        if saved.get("image_sha256") != describe_file.picture_digest(data):
+            raise PublishFileError(f"run {from_run} described a different picture")
+        base, seen = saved, saved
+    elif dry_run:
+        post = describe_file.describe_and_gate(path, args.intent, describer)
+        seen = {"mature": post.mature, "mature_level": post.mature_level,
+                "mature_classification": post.mature_classification}
+        flags = describe_file.stricter_flags(args.mature, args.mature_level, classes, seen)
+        report = describe_file.build_report(post, args.intent, args.source, data, flags)
+        base = report
+    elif args.description:
+        base, seen = {"title": "", "description": "", "tags": []}, None
+    else:
+        raise PublishFileError("a real run posts passed-in text or description_from_run, never a fresh generation")
+    final = {"title": args.title.strip() or base["title"], "description": args.description or base["description"],
+             "tags": parse_list(args.tags) or base["tags"]}
+    if not (final["title"] and final["description"] and final["tags"]):
+        raise PublishFileError("title, description and tags are needed: typed, or from a described dry run")
+    flags = describe_file.stricter_flags(args.mature, args.mature_level, classes, seen)
+    print(f"publish_file: mature flags: {flags['why']}")
+    if report is not None:   # what a dry run shows is what it would post
+        report.update({k: final[k] for k in final})
+        report.update({"mature": flags["mature"], "mature_level": flags["mature_level"],
+                       "mature_classification": flags["mature_classification"], "mature_why": flags["why"]})
+    return {**final, **{k: flags[k] for k in ("mature", "mature_level", "mature_classification")}, "report": report}
+
+
+def publish_file(args, env: dict, session=requests, runner=subprocess.run, workdir: Path | None = None,
+                 describer=describe_file.default_describer) -> dict:
+    """Fetch, describe if asked, rotate the token, upload to sta.sh and (unless dry_run) publish; returns a small dict."""
+    for name, default in (("describe", "false"), ("intent", ""), ("description_from_run", "")):
+        if not hasattr(args, name):
+            setattr(args, name, default)   # callers from before the describe feature
     dry_run = parse_bool(args.dry_run)
     missing = [k for k in SECRETS if not env.get(k)]
     if missing:
         raise PublishFileError(f"missing secrets: {missing}")
+    if not parse_bool(args.describe):   # the strict input check runs before any network call
+        check_mature(parse_bool("true" if args.mature == "auto" else args.mature), args.mature_level or None,
+                     parse_list(args.mature_classification))
     data = fetch_picture(args.source, env.get("MEDIA_REPO_TOKEN", ""), session=session, allow_url=dry_run)
     folder = Path(workdir or tempfile.mkdtemp(prefix="publish-file-"))
     path = folder / f"picture{SUFFIXES[detect_media_type(data[:16])]}"
     path.write_bytes(data)
     try:
+        post = resolve_post(args, env, data, path, dry_run, session, describer)
         tok = da_api.refresh_token(env["DA_CLIENT_ID"], env["DA_CLIENT_SECRET"], env["DA_REFRESH_TOKEN"], session=session)
         da_api.persist_refresh_secret(tok["refresh_token"], env.get("GITHUB_REPOSITORY", "sheikkinen/deviant-daily"),
                                       env["GH_PAT"], runner=runner)
         access = tok["access_token"]
         da_api.placebo(access, session=session)
-        itemid = da_api.stash_submit(access, path, args.title, args.description, parse_list(args.tags), session=session)
+        itemid = da_api.stash_submit(access, path, post["title"], post["description"], post["tags"], session=session)
         if dry_run:
+            if post["report"]:
+                describe_file.write_report(post["report"], env)
             return {"dry_run": True, "itemid": itemid, "published": False}
-        result = da_api.stash_publish(access, itemid, mature, (args.mature_level or None) if mature else None,
-                                      classes, session=session)
+        result = da_api.stash_publish(access, itemid, post["mature"], post["mature_level"],
+                                      post["mature_classification"], session=session)
         return {"dry_run": False, "itemid": itemid, "published": True, "url": result.get("url")}
     finally:
         path.unlink(missing_ok=True)   # the picture is not kept on the runner
@@ -141,13 +206,16 @@ def build_parser() -> argparse.ArgumentParser:
     """The command line (every input arrives as a string from workflow_dispatch)."""
     parser = argparse.ArgumentParser(description=__doc__.splitlines()[0])
     parser.add_argument("--source", required=True)
-    parser.add_argument("--title", required=True)
+    parser.add_argument("--title", default="")
     parser.add_argument("--description", default="")
     parser.add_argument("--tags", default="")
-    parser.add_argument("--mature", default="true")
+    parser.add_argument("--mature", default="auto")
     parser.add_argument("--mature-level", dest="mature_level", default="")
     parser.add_argument("--mature-classification", dest="mature_classification", default="")
     parser.add_argument("--dry-run", dest="dry_run", default="true")
+    parser.add_argument("--describe", default="true")
+    parser.add_argument("--intent", default="")
+    parser.add_argument("--description-from-run", dest="description_from_run", default="")
     return parser
 
 
@@ -156,7 +224,7 @@ def main(argv=None, env=None, **kwargs) -> int:
     args = build_parser().parse_args(argv)
     try:
         result = publish_file(args, dict(os.environ if env is None else env), **kwargs)
-    except (PublishFileError, ValueError, requests.RequestException, da_api.DAApiError,
+    except (PublishFileError, describe_file.DescribeFileError, ValueError, requests.RequestException, da_api.DAApiError,
             da_api.TokenPersistError) as error:
         print(f"publish_file: {type(error).__name__}: {error}", file=sys.stderr)
         return 1

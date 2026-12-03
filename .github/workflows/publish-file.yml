@@ -4,7 +4,7 @@ name: publish-file
 # to this public repo: it is read at run time from a private repository with MEDIA_REPO_TOKEN
 # (a read-only token the operator creates and sets) or, for a harmless dry run, from a public URL.
 # dry_run defaults to true: the fetch, the token rotation and the sta.sh upload run, the final
-# publish call does not. Mature flags come from the inputs. Inputs are visible in the run log (secrets
+# publish call does not. Inputs are visible in the run log (secrets
 # are masked, inputs are not): the source names a private repository and a file, never the picture.
 on:
   workflow_dispatch:
@@ -13,10 +13,24 @@ on:
         description: "repo:OWNER/REPO:PATH[@REF] (private) or an https URL (public test picture)"
         type: string
         required: true
-      title:
+      describe:
+        description: "true = write title, description and tags from the picture (the daily run's vision step); typed values win"
+        type: choice
+        default: "true"
+        options: ["true", "false"]
+      intent:
+        description: "what the picture is (book, scene): stands in for the generation prompt, optional"
         type: string
-        required: true
+        default: ""
+      title:
+        description: "optional with describe; required without it"
+        type: string
+        default: ""
       description:
+        type: string
+        default: ""
+      description_from_run:
+        description: "a dry run's id: a real run posts that run's text (same picture only); a real run never generates"
         type: string
         default: ""
       tags:
@@ -24,9 +38,10 @@ on:
         type: string
         default: ""
       mature:
+        description: "auto = the vision judgement decides (without describe: true); true/false are the stricter-of floor"
         type: choice
-        default: "true"
-        options: ["true", "false"]
+        default: "auto"
+        options: ["auto", "true", "false"]
       mature_level:
         type: choice
         default: moderate
@@ -48,6 +63,7 @@ concurrency:
 
 permissions:
   contents: read
+  actions: read   # description_from_run reads a dry run's text artifact
 
 jobs:
   publish-file:
@@ -63,7 +79,7 @@ jobs:
           python -m tools.publish_file \
             --source="$SOURCE" --title="$TITLE" --description="$DESCRIPTION" --tags="$TAGS" \
             --mature="$MATURE" --mature-level="$MATURE_LEVEL" \
-            --mature-classification="$MATURE_CLASSIFICATION" --dry-run="$DRY_RUN"
+            --mature-classification="$MATURE_CLASSIFICATION" --dry-run="$DRY_RUN"             --describe="$DESCRIBE" --intent="$INTENT" --description-from-run="$DESCRIPTION_FROM_RUN"
         env:
           SOURCE: ${{ inputs.source }}
           TITLE: ${{ inputs.title }}
@@ -73,9 +89,24 @@ jobs:
           MATURE_LEVEL: ${{ inputs.mature_level }}
           MATURE_CLASSIFICATION: ${{ inputs.mature_classification }}
           DRY_RUN: ${{ inputs.dry_run }}
+          DESCRIBE: ${{ inputs.describe }}
+          INTENT: ${{ inputs.intent }}
+          DESCRIPTION_FROM_RUN: ${{ inputs.description_from_run }}
+          DESCRIBE_OUT_DIR: ${{ runner.temp }}/describe-out
+          ANTHROPIC_API_KEY: ${{ secrets.ANTHROPIC_API_KEY }}
+          GITHUB_TOKEN: ${{ github.token }}
           DA_CLIENT_ID: ${{ secrets.DA_CLIENT_ID }}
           DA_CLIENT_SECRET: ${{ secrets.DA_CLIENT_SECRET }}
           DA_REFRESH_TOKEN: ${{ secrets.DA_REFRESH_TOKEN }}
           GH_PAT: ${{ secrets.GH_PAT }}
           MEDIA_REPO_TOKEN: ${{ secrets.MEDIA_REPO_TOKEN || github.token }}
           GITHUB_REPOSITORY: ${{ github.repository }}
+      # Text only (never the picture): a real run reads this back through description_from_run.
+      - name: Save the generated text
+        if: ${{ success() && inputs.dry_run == 'true' && inputs.describe == 'true' }}
+        uses: actions/upload-artifact@v4
+        with:
+          name: publish-file-describe
+          path: ${{ runner.temp }}/describe-out/describe.json
+          if-no-files-found: ignore
+          retention-days: 14

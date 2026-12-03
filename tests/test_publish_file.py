@@ -175,7 +175,7 @@ def load(name):
 def test_workflow_joins_the_daily_publish_concurrency_group():
     wf = load("publish-file.yml")
     assert wf["concurrency"] == {"group": "daily-publish", "cancel-in-progress": False}
-    assert wf["permissions"] == {"contents": "read"}, "no commit, so the picture can never land in history"
+    assert wf["permissions"] == {"contents": "read", "actions": "read"}, "no commit: the picture never lands in history"
 
 
 def test_workflow_inputs_default_to_a_dry_run_and_carry_the_mature_flags():
@@ -183,12 +183,14 @@ def test_workflow_inputs_default_to_a_dry_run_and_carry_the_mature_flags():
     inputs = (wf.get("on") or wf.get(True))["workflow_dispatch"]["inputs"]
     assert inputs["dry_run"]["default"] == "true"
     assert {"source", "title", "description", "tags", "mature", "mature_level", "mature_classification",
-            "dry_run"} == set(inputs)
+            "dry_run", "describe", "intent", "description_from_run"} == set(inputs)
     assert inputs["mature_level"]["options"] == ["moderate", "strict"]
 
 
-def test_workflow_uploads_no_artifact():
-    assert "upload-artifact" not in (WF / "publish-file.yml").read_text()
+def test_workflow_uploads_only_the_text_artifact_never_the_picture():
+    text = (WF / "publish-file.yml").read_text()
+    assert text.count("upload-artifact") == 1
+    assert "path: ${{ runner.temp }}/describe-out/describe.json" in text
 
 
 @pytest.mark.parametrize("source", [
@@ -225,7 +227,7 @@ def test_not_mature_with_a_classification_is_refused_but_the_default_level_is_ig
 def test_values_starting_with_a_dash_are_read_as_values_not_options(capsys):
     session = FakeSession()
     code = pf.main(["--source=repo:me/private:a.png", "--title=-x", "--description=- notes", "--tags=a",
-                    "--mature=true", "--mature-level=moderate", "--mature-classification=gore", "--dry-run=true"],
+                    "--mature=true", "--mature-level=moderate", "--mature-classification=gore", "--dry-run=true", "--describe=false"],
                    env=SECRETS, session=session, runner=lambda *a, **k: SimpleNamespace(returncode=0))
     assert code == 0 and "itemid" in capsys.readouterr().out
 
