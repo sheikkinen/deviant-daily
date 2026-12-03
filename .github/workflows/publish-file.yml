@@ -79,7 +79,8 @@ jobs:
           python -m tools.publish_file \
             --source="$SOURCE" --title="$TITLE" --description="$DESCRIPTION" --tags="$TAGS" \
             --mature="$MATURE" --mature-level="$MATURE_LEVEL" \
-            --mature-classification="$MATURE_CLASSIFICATION" --dry-run="$DRY_RUN" \n            --describe="$DESCRIBE" --intent="$INTENT" --description-from-run="$DESCRIPTION_FROM_RUN"
+            --mature-classification="$MATURE_CLASSIFICATION" --dry-run="$DRY_RUN" \
+            --describe="$DESCRIBE" --intent="$INTENT" --description-from-run="$DESCRIPTION_FROM_RUN"
         env:
           SOURCE: ${{ inputs.source }}
           TITLE: ${{ inputs.title }}
