@@ -142,6 +142,10 @@ def resolve_post(args, env: dict, data: bytes, path: Path, dry_run: bool, sessio
         if saved.get("image_sha256") != describe_file.picture_digest(data):
             raise PublishFileError(f"run {from_run} described a different picture")
         base, seen = saved, saved
+    elif args.description:   # typed text: no vision call, so nothing has judged the picture
+        base, seen = {"title": "", "description": "", "tags": []}, None
+        if args.mature == "auto":
+            raise PublishFileError("with typed text and no vision judgement, state mature true or false")
     elif dry_run:
         post = describe_file.describe_and_gate(path, args.intent, describer)
         seen = {"mature": post.mature, "mature_level": post.mature_level,
@@ -149,8 +153,6 @@ def resolve_post(args, env: dict, data: bytes, path: Path, dry_run: bool, sessio
         flags = describe_file.stricter_flags(args.mature, args.mature_level, classes, seen)
         report = describe_file.build_report(post, args.intent, args.source, data, flags)
         base = report
-    elif args.description:
-        base, seen = {"title": "", "description": "", "tags": []}, None
     else:
         raise PublishFileError("a real run posts passed-in text or description_from_run, never a fresh generation")
     final = {"title": args.title.strip() or base["title"], "description": args.description or base["description"],

@@ -90,8 +90,16 @@ def test_without_intent_the_describer_gets_a_neutral_prompt_and_the_post_has_no_
     assert "Model:" not in comments and "─" not in comments
 
 
+def test_typed_text_with_auto_mature_is_refused_because_nothing_judged_the_picture():
+    called = []
+    for dry in ("true", "false"):
+        with pytest.raises(pf.PublishFileError, match="state mature"):
+            go(dry_run=dry, title="T", tags="a", description="D", describer=describer_for(RAW, called))
+    assert not called, "typed text makes no vision call"
+
+
 def test_typed_title_tags_and_description_win():
-    _, session = go(title="My Title", tags="x,y", description="my words")
+    _, session = go(title="My Title", tags="x,y", description="my words", mature="false")
     sent = submitted(session)
     assert sent["title"] == "My Title" and sent["artist_comments"] == "my words"
 
