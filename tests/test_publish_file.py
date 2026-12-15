@@ -79,6 +79,7 @@ def test_real_run_publishes_with_mature_flags_from_inputs():
     assert result["published"] and result["url"] == "https://da/x"
     publish = next(k for v, u, k in session.calls if u.endswith("/stash/publish"))
     data = publish["data"]
+    assert ("allow_comments", "false") in data
     assert ("is_mature", "true") in data and ("mature_level", "moderate") in data
     assert ("mature_classification[]", "nudity") in data and ("mature_classification[]", "gore") in data
     assert ("is_ai_generated", "true") in data and ("noai", "true") in data

@@ -99,6 +99,7 @@ def test_publish_shape_non_mature():
     assert result["url"] == "https://da/x"
     data = dict(s.calls[0][1]["data"])
     assert data["is_mature"] == "false"
+    assert data["allow_comments"] == "false"
     assert data["is_ai_generated"] == "true"  # both AI flags on publish too
     assert data["noai"] == "true"
     assert "mature_level" not in data
@@ -118,6 +119,7 @@ def test_publish_shape_mature():
     _url, kw = s.calls[0]
     data = kw["data"]
     assert ("is_mature", "true") in data
+    assert ("allow_comments", "false") in data
     assert ("mature_level", "moderate") in data
     assert ("mature_classification[]", "nudity") in data
     assert ("mature_classification[]", "sexual") in data
