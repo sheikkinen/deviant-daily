@@ -386,7 +386,9 @@ def test_render_artist_comments_style_contract():
     )
     assert "\n\n" not in comments
     assert DESCRIPTION_FOOTER in comments
-    assert "deviantart.com/sheikkinen/gallery" in comments
+    assert DESCRIPTION_FOOTER == "Commenting disabled. Spambots won."
+    assert comments.count(DESCRIPTION_FOOTER) == 1
+    assert "deviantart.com/sheikkinen/gallery" not in comments
     assert comments.endswith(
         DESCRIPTION_FOOTER
         + "\n\u00a0\n"

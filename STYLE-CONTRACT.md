@@ -41,12 +41,7 @@ Be Art. Be Unique.
 
 “[Lyhyt, mieleen jäävä sitaatti teoksen maailmasta.]”
 
-✨ Visit also my DeviantArt Gallery! ✨
-https://www.deviantart.com/sheikkinen/gallery
-
-📂 Explore Premium Downloads, Galleries, Adoptables, or Commission Custom Work! The best of the best are reserved for Subscribers! Feel free to browse through my galleries, check out adoptable characters, or reach out for custom commissions. Let's bring a piece of my artistic vision into your world!
-
-Thank you for your support and for being part of this creative journey! 🎉
+Commenting disabled. Spambots won.
 ```
 
 ## 4. Luo deviation-luonnos
@@ -62,6 +57,7 @@ Thank you for your support and for being part of this creative journey! 🎉
 ## 5. Tunnisteet ja asetukset
 
 - Merkitse **Created using AI tools**, kun kuva on AI-avusteinen.
+- Poista kommentointi käytöstä julkaisun yhteydessä (`allow_comments=false`).
 - Käytä **NoAI**-asetusta tilin aiemman käytännön mukaisesti.
 - Arvioi Mature-merkintä kuvan todellisen sisällön perusteella; älä lisää sitä automaattisesti.
 - Lisää vain kuvaan sopivia tunnisteita. Tavallisia pohjatunnisteita ovat:

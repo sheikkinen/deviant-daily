@@ -140,6 +140,7 @@ def stash_publish(
     headers = {**UA, "Authorization": f"Bearer {access_token}"}
     data: list[tuple[str, str]] = [
         ("itemid", str(itemid)),
+        ("allow_comments", "false"),
         ("is_mature", "true" if mature else "false"),
         ("is_ai_generated", "true"),
         ("noai", "true"),
