@@ -18,6 +18,7 @@ from pathlib import Path
 import yaml
 
 from tools.failures import prompt_sha
+from tools.roster import DEFAULT_ORDER, preference_order
 
 logger = logging.getLogger(__name__)
 
@@ -100,8 +101,11 @@ def refusal_evidence(
 def eligible_models(
     fingerprint: tuple[str, str], evidence: EvidenceJoin, roster: dict
 ) -> list[str]:
-    """Pure: one witnessed refusal for the exact tuple excludes (floor=1)."""
-    return [m for m in sorted(roster) if not evidence.cells.get((m, fingerprint))]
+    """Pure: one witnessed refusal for the exact tuple excludes (floor=1).
+    Ordered DEFAULT_ORDER first, then sorted (brief 927)."""
+    return [
+        m for m in preference_order(roster) if not evidence.cells.get((m, fingerprint))
+    ]
 
 
 def route(
@@ -110,11 +114,14 @@ def route(
     roster: dict,
     rng: random.Random | None = None,
 ) -> str:
-    """Same selection rule as choose_model over the eligible set (R-3)."""
+    """Same selection rule as choose_model over the eligible set (R-3):
+    the first eligible default model, else a random pick over the rest."""
     eligible = eligible_models(fingerprint, evidence, roster)
     if not eligible:
         raise UnroutablePrompt(
             f"no roster model tolerates content {fingerprint}; "
             f"refused by {sorted(m for m, fp in evidence.cells if fp == fingerprint)}"
         )
+    if eligible[0] in DEFAULT_ORDER:
+        return eligible[0]
     return (rng or random).choice(eligible)

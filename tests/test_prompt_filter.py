@@ -211,7 +211,7 @@ def test_unfiltered_model_receives_original(env, monkeypatch):
 
 @pytest.mark.req("REQ-DD-126")
 def test_reroute_refilters_for_the_new_model(env, monkeypatch):
-    """FR-891 picks the first sorted eligible model; refusing everything
+    """FR-891 picks the first eligible model in preference order; refusing everything
     that sorts before recraft makes it the retry target."""
     provider = Provider(
         refusing={
@@ -219,6 +219,7 @@ def test_reroute_refilters_for_the_new_model(env, monkeypatch):
             "black-forest-labs/flux-2-flex",
             "google/nano-banana-2",
             "google/nano-banana-2.1",
+            "google/nano-banana-3",
         }
     )
     out = _gen(env, "grok", provider, monkeypatch)
@@ -233,7 +234,7 @@ def test_reroute_away_from_recraft_restores_original(env, monkeypatch):
     provider = Provider(refusing={"recraft-ai/recraft-v4.1"})
     out = _gen(env, "recraft-v4.1", provider, monkeypatch)
     assert provider.sent[0] == ("recraft-ai/recraft-v4.1", "1girl, forest")
-    assert provider.sent[-1] == ("black-forest-labs/flux-2-flex", PONY)
+    assert provider.sent[-1] == ("google/nano-banana-3", PONY)  # brief 927 default
     assert out["prompt_sent"] == PONY
 
 
@@ -297,6 +298,7 @@ def test_reroute_never_binds_a_model_that_cannot_receive_the_prompt(env, monkeyp
             "black-forest-labs/flux-2-flex",
             "google/nano-banana-2",
             "google/nano-banana-2.1",
+            "google/nano-banana-3",
         }
     )
     monkeypatch.setattr(steps, "generate_image", provider)

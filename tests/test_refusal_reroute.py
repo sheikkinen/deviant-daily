@@ -13,7 +13,7 @@ import pytest
 from tools import steps
 from tools.failures import prompt_sha
 from tools.ledger import LedgerCommitError
-from tools.roster import validate_roster
+from tools.roster import preference_order, validate_roster
 
 CORPUS_ROWS = [
     {
@@ -113,7 +113,7 @@ def _slugs():
 
 
 def _names():
-    return sorted(_slugs())
+    return preference_order(_slugs())
 
 
 def _generate(tmp_path, model, runner, **kw):
@@ -240,7 +240,7 @@ def test_reroute_skips_models_with_prior_and_fresh_evidence(env, monkeypatch):
 
 @pytest.mark.req("REQ-DD-118")
 def test_reroute_is_deterministic_without_rng(env, monkeypatch):
-    """AC-03: eligible_models is sorted; route()'s RNG is not consulted."""
+    """AC-03: eligible_models is in preference order; route()'s RNG is not consulted."""
     tmp_path = env
     slugs, names = _slugs(), _names()
     picks = set()
