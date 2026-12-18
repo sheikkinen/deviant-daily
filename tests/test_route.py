@@ -12,7 +12,7 @@ import pytest
 
 from tools import route, steps
 from tools.failures import prompt_sha
-from tools.roster import choose_model, validate_roster
+from tools.roster import DEFAULT_ORDER, choose_model, preference_order, validate_roster
 from tools.route import (
     UnroutablePrompt,
     content_tuple,
@@ -102,7 +102,7 @@ def test_eligibility_pure_and_typed_exclusion(axes):
     """AC-03: cold start admits, exact-tuple refusal excludes, empty raises."""
     roster = validate_roster()
     empty = refusal_evidence([], CORPUS_ROWS, axes)
-    assert eligible_models(SPICY, empty, roster) == sorted(roster)
+    assert eligible_models(SPICY, empty, roster) == preference_order(roster)
     one = refusal_evidence([_refusal("grok", "a spicy scene")], CORPUS_ROWS, axes)
     assert "grok" not in eligible_models(SPICY, one, roster)
     assert "grok" in eligible_models(SAFE, one, roster)  # other tuple unaffected
@@ -111,6 +111,26 @@ def test_eligibility_pure_and_typed_exclusion(axes):
     )
     with pytest.raises(UnroutablePrompt):
         route.route(SPICY, all_refused, roster)
+
+
+@pytest.mark.req("REQ-DD-112")
+def test_default_model_then_fallback_then_random(axes):
+    """Brief 927: nano-banana-3 by default, nano-banana-2.1 when it is
+    excluded, a random pick over the rest only when both are."""
+    roster = validate_roster()
+    assert DEFAULT_ORDER == ("nano-banana-3", "nano-banana-2.1")
+    empty = refusal_evidence([], CORPUS_ROWS, axes)
+    assert route.route(SPICY, empty, roster) == "nano-banana-3"
+    assert choose_model()[0] == "nano-banana-3"
+    one = refusal_evidence(
+        [_refusal("nano-banana-3", "a spicy scene")], CORPUS_ROWS, axes
+    )
+    assert route.route(SPICY, one, roster) == "nano-banana-2.1"
+    both = refusal_evidence(
+        [_refusal(m, "a spicy scene") for m in DEFAULT_ORDER], CORPUS_ROWS, axes
+    )
+    picks = {route.route(SPICY, both, roster, rng=random.Random(s)) for s in range(20)}
+    assert picks and not picks & set(DEFAULT_ORDER) and len(picks) > 1
 
 
 @pytest.mark.req("REQ-DD-112")
@@ -165,7 +185,7 @@ def test_generation_consumes_the_draw_binding(env, monkeypatch):
     """AC-06: mature prompt bypasses the refused model; generate uses it."""
     tmp_path, write_failures = env
     roster = validate_roster()
-    only = sorted(roster)[0]
+    only = preference_order(roster)[-1]
     (tmp_path / "corpus.jsonl").write_text(json.dumps(CORPUS_ROWS[1]) + "\n")
     write_failures([_refusal(m, "a spicy scene") for m in roster if m != only])
     out = steps.draw_step(date="2026-08-25", runner=_ok_runner)

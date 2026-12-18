@@ -133,11 +133,20 @@ Same no-publish boundary as above. `--model`, `--models`, and
 | z-image | `prunaai/z-image-turbo` | active |
 | flux-2-flex | `black-forest-labs/flux-2-flex` | active — 16:9, 2 MP, png |
 | nano-banana-2 | `google/nano-banana-2` | active — 16:9, 2K, png |
-| nano-banana-2.1 | `google/nano-banana-2.1` | active — 16:9, 2K, png (added 2026-11-29) |
+| nano-banana-3 | `google/nano-banana-3` | **default** — 16:9, 2K, png; $0.0504 a picture (added 2026-12-18) |
+| nano-banana-2.1 | `google/nano-banana-2.1` | active — fallback after nano-banana-3, no longer the default; 16:9, 2K, png (added 2026-11-29) |
 | grok | `xai/grok-imagine-image-2` | active — 16:9, 2k, quality medium |
 | recraft | `recraft-ai/recraft-v4` | active — 1344×768 (16:9), webp→png at boundary |
 | recraft-v4.1 | `recraft-ai/recraft-v4.1` | active — 1344×768 (16:9), webp→png at boundary (added 2026-11-29) |
 | flux-ultra | `black-forest-labs/flux-1.1-pro-ultra` | retired 2026-08-23 (superseded) |
+
+Unpinned runs (the daily schedule, and `random` on publish-now) take
+`nano-banana-3`; when the refusal evidence excludes it, or it refuses a
+prompt, the run goes to `nano-banana-2.1`, and only after both to a random
+pick over the rest (`DEFAULT_ORDER` in `tools/roster.py`, brief 927).
+Price of `nano-banana-3` per picture, from Replicate's price list on
+2026-12-18: 1K $0.0336, **2K $0.0504** (used), 4K $0.1134, 8K $0.3402;
+a daily picture is about $1.55 a month.
 
 ## Workflows (FR-862)
 
