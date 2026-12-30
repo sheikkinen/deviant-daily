@@ -1,0 +1,24 @@
+name: Book queue daily post
+id: CAP-21
+status: active
+description: >
+  Behavioural guarantees witnessed by tests/test_book_queue.py (brief 983).
+requirements:
+  - id: REQ-DD-129
+    description: >
+      The book queue must post the first queued picture that is neither posted nor marked posting, and report that nothing is left when there is none.
+  - id: REQ-DD-130
+    description: >
+      The book queue must post at most one picture per UTC day.
+  - id: REQ-DD-131
+    description: >
+      The book queue must commit a posting line before the publisher is called; a network failure must leave the picture skipped, any other failure must record failed and allow a retry at most three times.
+  - id: REQ-DD-132
+    description: >
+      A dry run of the book queue must write and commit nothing.
+  - id: REQ-DD-133
+    description: >
+      Every queued picture must exist with its recorded sha256, carry a title of at most 50 characters, and the book-daily workflow must share the daily-publish concurrency group.
+  - id: REQ-DD-134
+    description: >
+      Adding a picture must append it to the end of the queue and refuse a duplicate or an over-long title.

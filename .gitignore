@@ -13,3 +13,4 @@ training/ckpt/*
 training/data/
 tmp/
 !images/*.png
+!images/cryptozoology/*.png
