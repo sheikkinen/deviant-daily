@@ -1,0 +1,48 @@
+name: book-daily
+
+# Brief 983 (game-engine): one picture of a book a day, each with the book's promotion text, until the queue is
+# empty. Two cron times: the second posts only if the first did not (cron skipped, or the run was cancelled in
+# the shared concurrency group). dry_run by hand posts nothing and writes nothing.
+on:
+  schedule:
+    - cron: "17 12 * * *"
+    - cron: "17 17 * * *"
+  workflow_dispatch:
+    inputs:
+      dry_run:
+        type: choice
+        default: "true"
+        options: ["true", "false"]
+
+# MUST match daily.yml, publish-now.yml and publish-file.yml: the DA refresh token rotates on every use.
+concurrency:
+  group: daily-publish
+  cancel-in-progress: false
+
+permissions:
+  contents: write   # the posted-record is committed
+
+jobs:
+  post:
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v4
+        with:
+          ref: main
+      - uses: actions/setup-python@v5
+        with:
+          python-version: "3.12"
+      - run: pip install yamlgraph replicate httpx requests pyyaml pillow
+      - run: |
+          git config user.name "deviant-daily-bot"
+          git config user.email "actions@github.com"
+      - name: Post the next picture
+        run: python -m tools.book_queue --book cryptozoology --dry-run="$DRY_RUN"
+        env:
+          DRY_RUN: ${{ inputs.dry_run || 'false' }}
+          DA_CLIENT_ID: ${{ secrets.DA_CLIENT_ID }}
+          DA_CLIENT_SECRET: ${{ secrets.DA_CLIENT_SECRET }}
+          DA_REFRESH_TOKEN: ${{ secrets.DA_REFRESH_TOKEN }}
+          GH_PAT: ${{ secrets.GH_PAT }}
+          MEDIA_REPO_TOKEN: ${{ github.token }}
+          GITHUB_REPOSITORY: ${{ github.repository }}
